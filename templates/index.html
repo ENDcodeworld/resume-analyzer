@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI简历分析助手</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🤖 AI简历分析助手</h1>
+            <p class="subtitle">智能匹配JD与简历，提升面试通过率</p>
+        </header>
+
+        <main>
+            <div class="input-section">
+                <div class="form-group">
+                    <label for="candidateName">候选人姓名</label>
+                    <input type="text" id="candidateName" placeholder="请输入姓名">
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="resumeText">📄 简历内容</label>
+                        <textarea id="resumeText" rows="12" 
+                            placeholder="粘贴简历内容到此处..."></textarea>
+                    </div>
+                    <div class="form-group half">
+                        <label for="jdText">📋 职位描述(JD)</label>
+                        <textarea id="jdText" rows="12" 
+                            placeholder="粘贴职位描述到此处..."></textarea>
+                    </div>
+                </div>
+
+                <button id="analyzeBtn" class="btn-primary">
+                    <span class="btn-text">开始分析</span>
+                    <span class="btn-loading" style="display:none;">分析中...</span>
+                </button>
+            </div>
+
+            <div id="resultSection" class="result-section" style="display:none;">
+                <h2>📊 分析结果</h2>
+                
+                <div class="score-card">
+                    <div class="score-circle" id="scoreCircle">
+                        <span id="scoreValue">0</span>
+                        <small>匹配度</small>
+                    </div>
+                    <div class="score-info">
+                        <h3 id="candidateNameResult">-</h3>
+                        <p id="matchLevel">-</p>
+                    </div>
+                </div>
+
+                <div class="result-grid">
+                    <div class="result-card">
+                        <h4>✅ 已匹配技能</h4>
+                        <div id="matchedSkills" class="skill-list"></div>
+                    </div>
+                    <div class="result-card">
+                        <h4>❌ 缺失技能</h4>
+                        <div id="gappedSkills" class="skill-list"></div>
+                    </div>
+                </div>
+
+                <div class="result-card full-width">
+                    <h4>💡 改进建议</h4>
+                    <p id="suggestions" class="suggestions-text"></p>
+                </div>
+
+                <div id="skillDetail" class="result-card full-width">
+                    <h4>📈 分类技能匹配详情</h4>
+                    <div id="skillDetailContent"></div>
+                </div>
+            </div>
+        </main>
+
+        <footer>
+            <p>Powered by Flask + Ollama本地AI | 
+            <a href="/api/health">API状态</a> | 
+            <a href="/api/history">历史记录</a></p>
+        </footer>
+    </div>
+
+    <script>
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const resultSection = document.getElementById('resultSection');
+
+        analyzeBtn.addEventListener('click', async () => {
+            const candidateName = document.getElementById('candidateName').value.trim();
+            const resumeText = document.getElementById('resumeText').value.trim();
+            const jdText = document.getElementById('jdText').value.trim();
+
+            if (!resumeText || !jdText) {
+                alert('请填写简历和职位描述');
+                return;
+            }
+
+            // 显示加载状态
+            analyzeBtn.querySelector('.btn-text').style.display = 'none';
+            analyzeBtn.querySelector('.btn-loading').style.display = 'inline';
+            analyzeBtn.disabled = true;
+
+            try {
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        candidate_name: candidateName || 'Anonymous',
+                        resume_text: resumeText,
+                        jd_text: jdText
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.status === 'success') {
+                    displayResult(result.data);
+                } else {
+                    alert('分析失败: ' + result.error);
+                }
+            } catch (error) {
+                alert('请求失败: ' + error.message);
+            } finally {
+                analyzeBtn.querySelector('.btn-text').style.display = 'inline';
+                analyzeBtn.querySelector('.btn-loading').style.display = 'none';
+                analyzeBtn.disabled = false;
+            }
+        });
+
+        function displayResult(data) {
+            resultSection.style.display = 'block';
+            
+            // 动画显示分数
+            animateScore(data.match_score);
+            
+            // 显示候选人信息
+            document.getElementById('candidateNameResult').textContent = data.candidate_name;
+            
+            // 匹配等级
+            const matchLevel = document.getElementById('matchLevel');
+            if (data.match_score >= 70) {
+                matchLevel.textContent = '🌟 高度匹配';
+                matchLevel.style.color = '#10b981';
+            } else if (data.match_score >= 40) {
+                matchLevel.textContent = '👍 中度匹配';
+                matchLevel.style.color = '#f59e0b';
+            } else {
+                matchLevel.textContent = '⚠️ 低度匹配';
+                matchLevel.style.color = '#ef4444';
+            }
+
+            // 显示技能
+            const matched = data.match_detail.matched_skills || [];
+            const gaps = data.match_detail.skill_gaps || [];
+            
+            document.getElementById('matchedSkills').innerHTML = 
+                matched.map(s => `<span class="skill-tag match">${s}</span>`).join('');
+            
+            document.getElementById('gappedSkills').innerHTML = 
+                gaps.map(s => `<span class="skill-tag gap">${s}</span>`).join('');
+
+            // 建议
+            document.getElementById('suggestions').textContent = data.suggestions;
+
+            // 分类详情
+            const detail = data.match_detail.skill_match_detail || {};
+            const detailContent = document.getElementById('skillDetailContent');
+            let html = '<div class="skill-category-grid">';
+            
+            for (const [category, info] of Object.entries(detail)) {
+                const rate = Math.round(info.rate * 100);
+                html += `
+                    <div class="skill-category">
+                        <div class="category-header">
+                            <span>${category}</span>
+                            <span>${rate}%</span>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: ${rate}%"></div>
+                        </div>
+                        <div class="category-skills">
+                            <small>要求: ${info.required.join(', ')}</small>
+                            <small>已有: ${info.matched.join(', ') || '无'}</small>
+                        </div>
+                    </div>
+                `;
+            }
+            html += '</div>';
+            detailContent.innerHTML = html;
+
+            // 滚动到结果
+            resultSection.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function animateScore(targetScore) {
+            const scoreEl = document.getElementById('scoreValue');
+            const circleEl = document.getElementById('scoreCircle');
+            let current = 0;
+            const duration = 1000;
+            const start = performance.now();
+
+            function update(timestamp) {
+                const progress = Math.min((timestamp - start) / duration, 1);
+                current = Math.round(progress * targetScore);
+                scoreEl.textContent = current;
+                
+                // 更新圆环进度
+                const circumference = 2 * Math.PI * 45;
+                const offset = circumference - (progress * targetScore / 100) * circumference;
+                circleEl.style.background = 
+                    `conic-gradient(var(--primary-color) ${progress * targetScore * 3.6}deg, #e5e7eb 0deg)`;
+
+                if (progress < 1) {
+                    requestAnimationFrame(update);
+                }
+            }
+            requestAnimationFrame(update);
+        }
+    </script>
+</body>
+</html>

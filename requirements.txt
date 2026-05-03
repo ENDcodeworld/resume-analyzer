@@ -1,0 +1,12 @@
+# AI简历分析助手 - 依赖包
+# Python 3.8+
+
+Flask==3.0.0
+SQLAlchemy==2.0.23
+Werkzeug==3.0.1
+
+# 可选：生产环境部署
+# gunicorn==21.2.0
+
+# 可选：本地LLM集成（需先安装Ollama）
+# ollama>=0.1.0
